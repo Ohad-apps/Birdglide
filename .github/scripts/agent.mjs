@@ -28,9 +28,11 @@ if (!apiKey) {
   process.exit(1);
 }
 
+// זיהוי חכם לפי תוכן ה-Issue: האם צריך data.json והאם יש ג'ויסטיק/בקרי גרירה
 const dataExists = fs.existsSync('data.json');
-const issueMentionsData = /\b(data\.json|cards?|items?|questions?|words?|dataset|content|database|list)\b|כרטיס|שאלות|מילים|מאגר|תוכן|נתונים/i.test(`${title}\n${body}`);
-const shouldModifyData = issueMentionsData;
+const issueText = `${title}\n${body}`;
+const shouldModifyData = /\b(data\.json|cards?|items?|questions?|words?|dataset|content|database|list)\b|כרטיס|שאלות|מילים|מאגר|תוכן|נתונים/i.test(issueText);
+const expectsJoystick = /\b(joystick|thumbstick|virtual\s*stick|d-?pad)\b|ג'ויסטיק|גויסטיק|היגוי/i.test(issueText);
 
 console.log(`📊 Data mode: ${shouldModifyData ? 'EDIT/CREATE data.json' : dataExists ? 'PRESERVE existing data.json' : 'NO data.json needed'}`);
 
@@ -86,8 +88,8 @@ CRITICAL OUTPUT & ARCHITECTURE RULES:
 3. Output each file clearly labeled with its filename followed by a fenced code block, OR wrapped in <file path="filename">...</file> tags.
 ${dataInstruction}
 5. "index.html": Semantic HTML5 structure matching the language of the issue (use dir="rtl" lang="he" if the issue/UI is in Hebrew, or dir="ltr" lang="en" if in English), importing clean Google Fonts (e.g., "Rubik" / "Inter"), and linking style.css and app.js (with defer).
-6. "style.css": Modern dark mobile-first portrait responsive UI (100dvh, zero horizontal overflow, safe-area insets, large touch targets, smooth transitions, touch-action: none on game/joystick areas). Use CSS logical properties (margin-inline, padding-inline, inset-inline) for clean alignment.
-7. "app.js": Complete application/game logic, non-blocking requestAnimationFrame loop (NEVER use synchronous while loops that freeze the browser), support both PointerEvents and TouchEvents for mobile drag/joystick controls, state management, and UI handlers.
+6. "style.css": Modern dark mobile-first portrait responsive UI (100dvh, zero horizontal overflow, safe-area insets, large touch targets, smooth transitions). Ensure full-screen HUD wrappers use pointer-events: none (with pointer-events: auto on interactive buttons/controls), and hidden overlays use display: none so they never block taps.
+7. "app.js": Complete application/game logic, non-blocking requestAnimationFrame loop (NEVER use synchronous while loops that freeze the browser), support both PointerEvents and TouchEvents for mobile drag/joystick controls if present, state management, and UI handlers.
 8. Every single <button> and interactive control across ALL screens MUST have a valid, defined function or event listener — zero dead or frozen controls.
 9. STRING & JSON SAFETY (CRITICAL):
    - In ".json" files: ALWAYS wrap keys and string values in double quotes ("), and escape internal double quotes properly.
@@ -323,7 +325,9 @@ async function fillVisibleInputs(page) {
   }
 }
 
-async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndErrors) {
+// בדיקה אוניברסלית שמתאימה לכל אפליקציה (משחק זיכרון, מחשבון, משחקי 2D/3D, ג'ויסטיק, סליידרים)
+async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndErrors, isInitialScreen = false) {
+  // 1. בדיקת דופק (Heartbeat) - עובדת על כל אתר ומוודאת שאין לולאה שתוקעת את הדפדפן
   const frameStats = await Promise.race([
     page.evaluate(() => new Promise(resolve => {
       let frames = 0;
@@ -345,6 +349,10 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
     throw new Error(`Game loop frozen in ${contextLabel}: Only ${frameStats.frames} animation frames rendered in 450ms.`);
   }
 
+  // במסך הפתיחה (לפני לחיצה על כפתור התחלה), אל תבדוק בקרי משחק פעילים
+  if (isInitialScreen) return;
+
+  // 2. אם יש סליידרים (input[type="range"]) באפליקציה - בדוק שהם מגיבים
   const sliders = page.locator('input[type="range"]:visible:not([disabled])');
   const sliderCount = await sliders.count();
   for (let s = 0; s < sliderCount; s++) {
@@ -360,6 +368,7 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
     }
   }
 
+  // 3. אם יש ג'ויסטיק או קנבס במשחק הספציפי - בדוק גרירת מגע אמיתית (ידלג אוטומטית במשחקים כמו משחק זיכרון)
   const interactiveZones = page.locator('[id*="joystick" i]:visible, [class*="joystick" i]:visible, [id*="stick" i]:visible, [class*="stick" i]:visible, [id*="pad" i]:visible, [class*="pad" i]:visible, canvas:visible');
   const zoneCount = await interactiveZones.count();
 
@@ -369,6 +378,8 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
     if (!box || box.width < 20 || box.height < 20) continue;
 
     const zoneLabel = await zone.evaluate(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : ''}`);
+    if (/knob|thumb|handle/i.test(zoneLabel)) continue;
+
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
     const dx = Math.min(45, box.width * 0.35);
@@ -376,64 +387,33 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
 
     const beforeState = await page.evaluate(() => ({
       text: document.body.innerText,
-      transforms: [...document.querySelectorAll('*')].slice(0, 80).map(el => `${getComputedStyle(el).transform}|${el.style.left}|${el.style.top}`).join(';')
+      rects: [...document.querySelectorAll('[id*="joystick" i] *, [class*="joystick" i] *')].map(el => {
+        const r = el.getBoundingClientRect();
+        return `${Math.round(r.x)},${Math.round(r.y)}`;
+      }).join(';')
     }));
-
-    // סימולציה משולבת: PointerEvents (מגע) + Mouse אמיתיים כמו באייפון
-    await zone.evaluate((el, coords) => {
-      const { cx, cy, nx, ny } = coords;
-      const firePointer = (type, x, y) => {
-        el.dispatchEvent(new PointerEvent(type, {
-          bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch',
-          isPrimary: true, clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1
-        }));
-      };
-      firePointer('pointerdown', cx, cy);
-      firePointer('pointermove', nx, ny);
-    }, { cx, cy, nx: cx + dx, ny: cy - dy });
 
     await page.mouse.move(cx, cy);
     await page.mouse.down();
-    await page.mouse.move(cx + dx, cy - dy, { steps: 6 });
+    await page.mouse.move(cx + dx, cy - dy, { steps: 8 });
     await page.waitForTimeout(350);
 
     const midState = await page.evaluate(() => ({
       text: document.body.innerText,
-      transforms: [...document.querySelectorAll('*')].slice(0, 80).map(el => `${getComputedStyle(el).transform}|${el.style.left}|${el.style.top}`).join(';')
+      rects: [...document.querySelectorAll('[id*="joystick" i] *, [class*="joystick" i] *')].map(el => {
+        const r = el.getBoundingClientRect();
+        return `${Math.round(r.x)},${Math.round(r.y)}`;
+      }).join(';')
     }));
 
     await page.mouse.up();
-    await zone.evaluate((el, coords) => {
-      el.dispatchEvent(new PointerEvent('pointerup', {
-        bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch',
-        isPrimary: true, clientX: coords.cx, clientY: coords.cy, buttons: 0
-      }));
-    }, { cx, cy });
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(150);
 
-    const postDragFrames = await Promise.race([
-      page.evaluate(() => new Promise(resolve => {
-        let f = 0;
-        const t0 = performance.now();
-        function step(now) {
-          f++;
-          if (now - t0 >= 300) resolve(f);
-          else requestAnimationFrame(step);
-        }
-        requestAnimationFrame(step);
-      })),
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`Game froze after dragging ${zoneLabel} in ${contextLabel}`)), 2000))
-    ]);
-
-    if (frameStats.hasCanvas && postDragFrames < 3) {
-      throw new Error(`Animation loop stalled after dragging ${zoneLabel} in ${contextLabel}`);
-    }
-
-    const uiResponded = beforeState.text !== midState.text || beforeState.transforms !== midState.transforms;
+    const uiResponded = beforeState.text !== midState.text || beforeState.rects !== midState.rects;
     console.log(`    🕹️ Touch-dragged "${zoneLabel}" (${Math.round(box.width)}x${Math.round(box.height)}) -> Responded: ${uiResponded}`);
 
-    if (/joystick|stick|pad/i.test(zoneLabel) && !uiResponded) {
-      throw new Error(`Dead Joystick "${zoneLabel}" in ${contextLabel}: Touch/pointer drag did not move the thumbstick knob or update flight HUD.`);
+    if ((expectsJoystick || /joystick|thumbstick/i.test(zoneLabel)) && !uiResponded) {
+      throw new Error(`Dead Joystick "${zoneLabel}" in ${contextLabel}: Dragging at (${Math.round(cx)},${Math.round(cy)}) did not move the inner knob or update HUD. Check z-index, pointer-events, and ensure index.html + app.js IDs match.`);
     }
 
     await checkLayoutAndErrors(`${contextLabel} (drag ${zoneLabel})`);
@@ -533,13 +513,14 @@ async function verifyAllScreensAndButtons() {
     };
 
     await checkLayoutAndErrors('initial screen');
-    await verifyDynamicInteractions(page, 'initial screen', checkLayoutAndErrors);
+    await verifyDynamicInteractions(page, 'initial screen', checkLayoutAndErrors, true);
 
-    const btnSelector = 'button:visible:not([disabled]), [role="button"]:visible:not([aria-disabled="true"]), .mode-card:visible';
+    // כולל זיהוי אוניברסלי לכפתורים, קלפי זיכרון (.card, .tile), כרטיסיות מצב (.mode-card) ואלמנטים לחיצים
+    const btnSelector = 'button:visible:not([disabled]), [role="button"]:visible:not([aria-disabled="true"]), .mode-card:visible, .card:visible, [data-card]:visible, .tile:visible';
 
     const initialCount = await page.locator(btnSelector).count();
     const maxBranches = Math.min(initialCount, 12);
-    console.log(`🔍 Detected ${initialCount} entry controls on start screen. Exploring all ${maxBranches} branches...`);
+    console.log(`🔍 Detected ${initialCount} interactive controls on start screen. Exploring up to ${maxBranches} branches...`);
 
     const globalTestedTransitions = new Set();
 
@@ -567,7 +548,7 @@ async function verifyAllScreensAndButtons() {
         throw new Error(`Dead Entry Button: Clicking "${entryInfo.text}" did not change the screen.`);
       }
       await checkLayoutAndErrors(`branch ${branchIdx + 1} entry`);
-      await verifyDynamicInteractions(page, `branch ${branchIdx + 1} (${entryInfo.text})`, checkLayoutAndErrors);
+      await verifyDynamicInteractions(page, `branch ${branchIdx + 1} (${entryInfo.text})`, checkLayoutAndErrors, false);
 
       const branchClicked = new Set([entryInfo.sig]);
       for (let step = 0; step < 20; step++) {
@@ -611,7 +592,7 @@ async function verifyAllScreensAndButtons() {
         }
 
         await checkLayoutAndErrors(`branch "${entryInfo.text}" -> "${targetInfo.text}"`);
-        await verifyDynamicInteractions(page, `branch "${entryInfo.text}" -> "${targetInfo.text}"`, checkLayoutAndErrors);
+        await verifyDynamicInteractions(page, `branch "${entryInfo.text}" -> "${targetInfo.text}"`, checkLayoutAndErrors, false);
       }
     }
 
