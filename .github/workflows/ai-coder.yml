@@ -1,7 +1,140 @@
-name: Test
-on: [issues, workflow_dispatch]
+name: AI Coder Agent & Auto Deploy
+
+on:
+  issues:
+    types: [opened, labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: 'Issue number to resolve'
+        required: true
+        type: string
+
+concurrency:
+  group: ai-coder-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  code-and-deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.issue.labels.*.name, 'ai-code') &&
+       github.event.sender.type == 'User')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      pages: write
+      id-token: write
+
     steps:
-      - run: echo "OK"
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save playwright
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install chromium --with-deps
+          else
+            npx playwright install-deps chromium
+          fi
+
+      - name: Fetch Issue Details
+        id: issue_data
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUM: ${{ github.event.issue.number || inputs.issue_number }}
+        run: |
+          echo "number=$ISSUE_NUM" >> "$GITHUB_OUTPUT"
+          TITLE=$(gh issue view "$ISSUE_NUM" --json title -q .title)
+          BODY=$(gh issue view "$ISSUE_NUM" --json body -q .body)
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+          {
+            echo "body<<EOF"
+            echo "$BODY"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Self-Healing AI Agent on Issue
+        id: run_agent
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.issue_data.outputs.number }}
+          ISSUE_TITLE: ${{ steps.issue_data.outputs.title }}
+          ISSUE_BODY: ${{ steps.issue_data.outputs.body }}
+        run: |
+          git config user.name "AI Coder Agent"
+          git config user.email "actions@github.com"
+          BRANCH="ai-fix-issue-${ISSUE_NUMBER}"
+          git checkout -B "$BRANCH"
+
+          node .github/scripts/agent.mjs
+          rm -rf node_modules
+
+          if [[ -n $(git status -s) ]]; then
+            git add .
+            git commit -m "feat: resolve issue #${ISSUE_NUMBER}"
+            git push -f origin "$BRANCH"
+
+            DEFAULT_BRANCH="${{ github.event.repository.default_branch }}"
+
+            if ! gh pr view "$BRANCH" >/dev/null 2>&1; then
+              gh pr create \
+                --title "AI Fix for #${ISSUE_NUMBER}: ${ISSUE_TITLE}" \
+                --body "Automated and browser-verified pull request for issue #${ISSUE_NUMBER}." \
+                --base "$DEFAULT_BRANCH" \
+                --head "$BRANCH"
+            fi
+
+            gh pr merge "$BRANCH" --merge --delete-branch
+            git checkout "$DEFAULT_BRANCH"
+            git pull origin "$DEFAULT_BRANCH"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            gh issue comment "$ISSUE_NUMBER" --body "⚠️ הסוכן סיים לרוץ, אך לא נוצרו שינויים בקבצים."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Pages
+        if: steps.run_agent.outputs.changed == 'true'
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload artifact
+        if: steps.run_agent.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        if: steps.run_agent.outputs.changed == 'true'
+        uses: actions/deploy-pages@v4
+
+      - name: Comment Live URL on Issue
+        if: steps.run_agent.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.issue_data.outputs.number }}
+          LIVE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          MSG=$(printf "🚀 **האפליקציה מוכנה ובאוויר!**\nהקוד עבר בדיקת דפדפן אוטומטית, מוזג לענף הראשי ונפרס ל-GitHub Pages.\n\n🔗 **קישור חי לאפליקציה -**\n%s" "$LIVE_URL")
+          gh issue comment "$ISSUE_NUMBER" --body "$MSG"
