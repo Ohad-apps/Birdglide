@@ -18,7 +18,9 @@
 </head>
 <body>
   <div id="game-container">
-    <canvas id="joystick-canvas" class="joystick-canvas" aria-label="ג'ויסטיק וירטואלי לשליטה בדאייה"></canvas>
+    <div id="joystick-area" class="joystick-area" aria-label="אזור ג'ויסטיק וירטואלי לשליטה בדאייה">
+      <canvas id="joystick-canvas" class="joystick-canvas" aria-hidden="true"></canvas>
+    </div>
 
     <div id="ui-overlay" class="ui-overlay">
       <div id="speed-indicator" class="hud-element" aria-live="polite">
@@ -48,17 +50,17 @@
 
     <div id="tap-hint" class="tap-hint" aria-hidden="true">הקש לפרפור כנפיים</div>
 
-    <div id="start-screen" class="screen-overlay">
+    <div id="start-screen" class="screen-overlay" role="dialog" aria-modal="true" aria-labelledby="start-title">
       <div class="screen-content">
-        <h1>Birdglide</h1>
+        <h1 id="start-title">Birdglide</h1>
         <p>דאיי במעלה הטרמיקות ואספי טבעות זהב</p>
         <button id="start-btn" class="btn">התחל דאייה</button>
       </div>
     </div>
 
-    <div id="gameover-screen" class="screen-overlay hidden">
+    <div id="gameover-screen" class="screen-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
       <div class="screen-content">
-        <h2>התרסקות / נחיתה</h2>
+        <h2 id="gameover-title">התרסקות / נחיתה</h2>
         <p id="final-stats">ניקוד: 0 &nbsp;|&nbsp; טבעות: 0</p>
         <button id="restart-btn" class="btn">טוס שוב</button>
       </div>
