@@ -18,6 +18,8 @@ let score = 0, rings = 0, combo = 1, comboTimer = 0;
 let audioCtx, windOsc, windGain, audioReady = false;
 let joystick, keys = {};
 const thermals = [], skyRings = [], clouds = [];
+let lastTime = 0;
+let frameId = null;
 
 function terrainHeight(x, z) {
   return Math.sin(x * 0.007) * Math.cos(z * 0.007) * 12 +
@@ -43,6 +45,7 @@ async function init() {
   clock = new THREE.Clock();
   showStartScreen();
   document.getElementById('loading-screen').classList.add('hidden');
+  lastTime = performance.now();
   animate();
 }
 
@@ -263,10 +266,11 @@ function createSkyRing(pos) {
 function setupJoystick() {
   const canvas = document.getElementById('joystick-canvas');
   const ctx = canvas.getContext('2d');
+  const area = document.getElementById('joystick-area');
   joystick = {
-    canvas, ctx, x: 0, y: 0, radius: 0, knobRadius: 0, active: false, knobX: 0, knobY: 0,
+    canvas, ctx, x: 0, y: 0, radius: 0, knobRadius: 0, active: false, pointerId: null, knobX: 0, knobY: 0,
     resize() {
-      const rect = canvas.parentElement.getBoundingClientRect();
+      const rect = area.getBoundingClientRect();
       const dpr = window.devicePixelRatio;
       canvas.width = rect.width * dpr;
       canvas.height = rect.height * dpr;
@@ -299,48 +303,57 @@ function setupJoystick() {
       if (len > 1) { nx /= len; ny /= len; }
       this.knobX = nx; this.knobY = ny; this.draw();
     },
-    reset() { this.active = false; this.knobX = 0; this.knobY = 0; this.draw(); }
+    reset() { this.active = false; this.pointerId = null; this.knobX = 0; this.knobY = 0; this.draw(); area.classList.remove('active'); }
   };
   joystick.resize();
 
-  function getPt(e) { return e.touches ? e.touches[0] : e; }
+  function getClientXY(e) {
+    if (e.touches && e.touches.length) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    return { x: e.clientX, y: e.clientY };
+  }
+
   function onStart(e) {
+    if (state !== 'playing') return;
     if (joystick.active) return;
-    e.preventDefault();
-    const pt = getPt(e);
+    const pt = getClientXY(e);
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio;
-    const tx = (pt.clientX - rect.left) * dpr;
-    const ty = (pt.clientY - rect.top) * dpr;
+    const tx = (pt.x - rect.left) * dpr;
+    const ty = (pt.y - rect.top) * dpr;
     const dx = tx - joystick.x, dy = ty - joystick.y;
     if (Math.hypot(dx, dy) <= joystick.radius * 1.6) {
       joystick.active = true;
-      canvas.classList.add('active');
+      joystick.pointerId = e.pointerId ?? (e.changedTouches ? e.changedTouches[0].identifier : null);
+      area.classList.add('active');
       joystick.setKnob(dx / joystick.radius, dy / joystick.radius);
       unlockAudio();
     }
   }
+
   function onMove(e) {
     if (!joystick.active) return;
-    e.preventDefault();
-    const pt = getPt(e);
+    const pt = getClientXY(e);
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio;
-    const tx = (pt.clientX - rect.left) * dpr;
-    const ty = (pt.clientY - rect.top) * dpr;
+    const tx = (pt.x - rect.left) * dpr;
+    const ty = (pt.y - rect.top) * dpr;
     joystick.setKnob((tx - joystick.x) / joystick.radius, (ty - joystick.y) / joystick.radius);
   }
-  function onEnd() {
-    joystick.reset(); canvas.classList.remove('active');
+
+  function onEnd(e) {
+    if (!joystick.active) return;
+    const pid = e.pointerId ?? (e.changedTouches ? e.changedTouches[0].identifier : null);
+    if (pid === joystick.pointerId) joystick.reset();
   }
 
-  canvas.addEventListener('pointerdown', onStart, { passive: false });
-  canvas.addEventListener('touchstart', onStart, { passive: false });
+  area.addEventListener('pointerdown', onStart, { passive: false });
+  area.addEventListener('touchstart', onStart, { passive: false });
   window.addEventListener('pointermove', onMove, { passive: false });
   window.addEventListener('touchmove', onMove, { passive: false });
   window.addEventListener('pointerup', onEnd);
   window.addEventListener('touchend', onEnd);
   window.addEventListener('pointercancel', onEnd);
+  window.addEventListener('touchcancel', onEnd);
 }
 
 function setupAudio() {
@@ -377,8 +390,8 @@ function startWind() {
 
 function updateWindSound(spd) {
   if (!audioCtx || !windOsc) return;
-  windOsc.frequency.setTargetValue(120 + spd * 9, 0.1);
-  windGain.gain.setTargetValue(THREE.MathUtils.clamp(0.03 + spd * 0.006, 0, 0.5), 0.1);
+  windOsc.frequency.setTargetAtTime(120 + spd * 9, audioCtx.currentTime, 0.1);
+  windGain.gain.setTargetAtTime(THREE.MathUtils.clamp(0.03 + spd * 0.006, 0, 0.5), audioCtx.currentTime, 0.1);
 }
 
 function playChime() {
@@ -434,8 +447,8 @@ function setupEventListeners() {
       case 'Space': keys.flap = false; break;
     }
   });
-  document.addEventListener('pointerdown', e => {
-    if (state === 'playing' && !joystick.active && e.target === renderer.domElement) {
+  renderer.domElement.addEventListener('pointerdown', e => {
+    if (state === 'playing' && !joystick.active) {
       keys.flap = true; playFlap();
     }
   }, { passive: true });
@@ -612,9 +625,11 @@ function collectRing(ring) {
   ring.userData.index = idx;
 }
 
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.1);
+function animate(time) {
+  frameId = requestAnimationFrame(animate);
+  const now = performance.now();
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
 
   if (state === 'playing') {
     updatePhysics(dt);
