@@ -1,7 +1,7 @@
 {
   "name": "Birdglide",
   "short_name": "Birdglide",
-  "description": "משחק תעופה מרגיע בציפור - טוס בשמיים עם פיזיקה ריאליסטית",
+  "description": "משחק תעופה מרגיע בציפור - טוס בשמיים עם פיזיקה אווירודינמית אמיתית",
   "start_url": "/",
   "display": "fullscreen",
   "orientation": "portrait-primary",
