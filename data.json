@@ -1,0 +1,30 @@
+{
+  "physicsConfig": {
+    "gravity": 9.81,
+    "mass": 1.0,
+    "wingArea": 0.5,
+    "liftCoefficient": 1.2,
+    "dragCoefficient": 0.08,
+    "inducedDragFactor": 0.05,
+    "maxLiftAoA": 0.35,
+    "stallAoA": 0.45,
+    "rollRate": 3.0,
+    "yawRate": 1.5,
+    "pitchRate": 2.0,
+    "flapImpulse": 8.0,
+    "minSpeed": 2.0,
+    "maxSpeed": 40.0,
+    "cameraLerp": 8.0,
+    "cameraOffset": { "x": 0, "y": 3, "z": 8 },
+    "cameraLookAhead": 5.0
+  },
+  "gameConfig": {
+    "fogNear": 50,
+    "fogFar": 300,
+    "fogColor": "#87CEEB",
+    "skyColorTop": "#4A90D9",
+    "skyColorBottom": "#87CEEB",
+    "groundSize": 2000,
+    "groundDivisions": 50
+  }
+}
