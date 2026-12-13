@@ -1,0 +1,123 @@
+name: AI Coder Agent & Auto Deploy
+
+on:
+  issues:
+    types: [labeled]
+
+concurrency:
+  group: ai-coder-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  code-and-deploy:
+    if: >-
+      contains(github.event.issue.labels.*.name, 'ai-code') &&
+      (github.event.sender.id == github.event.repository.owner.id ||
+       github.event.issue.author_association == 'OWNER' ||
+       github.event.issue.author_association == 'COLLABORATOR')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save playwright
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install chromium --with-deps
+          else
+            npx playwright install-deps chromium
+          fi
+
+      - name: Run Self-Healing AI Agent on Issue
+        id: run_agent
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          git config user.name "AI Coder Agent"
+          git config user.email "actions@github.com"
+          BRANCH="ai-fix-issue-${ISSUE_NUMBER}"
+          git checkout -B "$BRANCH"
+
+          node .github/scripts/agent.mjs
+          rm -rf node_modules
+
+          if [[ -n $(git status -s) ]]; then
+            git add .
+            git commit -m "feat: resolve issue #${ISSUE_NUMBER}"
+            git push -f origin "$BRANCH"
+
+            DEFAULT_BRANCH="${{ github.event.repository.default_branch }}"
+
+            if ! gh pr view "$BRANCH" >/dev/null 2>&1; then
+              gh pr create \
+                --title "AI Fix for #${ISSUE_NUMBER}: ${ISSUE_TITLE}" \
+                --body "Automated and browser-verified pull request for issue #${ISSUE_NUMBER}." \
+                --base "$DEFAULT_BRANCH" \
+                --head "$BRANCH"
+            fi
+
+            gh pr merge "$BRANCH" --merge --delete-branch
+            git checkout "$DEFAULT_BRANCH"
+            git pull origin "$DEFAULT_BRANCH"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            gh issue comment "$ISSUE_NUMBER" --body "⚠️ הסוכן סיים לרוץ, אך לא נוצרו שינויים בקבצים."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Pages
+        if: steps.run_agent.outputs.changed == 'true'
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload artifact
+        if: steps.run_agent.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        if: steps.run_agent.outputs.changed == 'true'
+        uses: actions/deploy-pages@v4
+
+      - name: Comment Live URL on Issue
+        if: steps.run_agent.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          LIVE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          MSG=$(printf "🚀 **האפליקציה מוכנה ובאוויר!**\nהקוד עבר בדיקת דפדפן אוטומטית, מוזג לענף הראשי ונפרס ל-GitHub Pages.\n\n🔗 **קישור חי למשחק -**\n%s" "$LIVE_URL")
+          gh issue comment "$ISSUE_NUMBER" --body "$MSG"

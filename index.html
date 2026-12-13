@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>טאבו - משחק מסיבות</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;900&family=Rubik:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg-orb orb-1"></div>
+<div class="bg-orb orb-2"></div>
+<div class="bg-orb orb-3"></div>
+
+<button class="mute-toggle" id="btn-mute" aria-label="השתק/בטל השתק צלילים" title="צלילים">
+  <svg id="mute-icon" class="icon-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+  <svg id="unmute-icon" class="icon-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+</button>
+
+<div class="screen active" id="screen-welcome" role="region" aria-label="מסך פתיחה">
+  <div class="glass-card welcome-card">
+    <span class="neon-badge">גרסת המסיבות</span>
+    <h1 class="title-gradient">טאבו</h1>
+    <p class="subtitle">הסבירו את המילה — בלי ליפול למלכודת!</p>
+    <details class="rules-modal" id="rules-modal">
+      <summary>איך משחקים?</summary>
+      <div class="rules-content">
+        <ol>
+          <li>מתחלקים לקבוצות או שחקנים יחידים</li>
+          <li>בכל תור שחקן אחד מסביר, השאר מנחשים</li>
+          <li>אסור לומר את המילים האסורות שעל הקלף</li>
+          <li>הצלחה = +1 נקודה, טאבו/דילוג = -1 נקודה</li>
+          <li>הקבוצה/שחקן עם הכי הרבה נקודות מנצח!</li>
+        </ol>
+      </div>
+    </details>
+    <button class="btn btn-primary btn-lg" id="btn-start">התחל משחק</button>
+    <button class="btn btn-outline" id="btn-rules">חוקים</button>
+  </div>
+</div>
+
+<div class="screen" id="screen-mode" role="region" aria-label="בחירת מצב משחק">
+  <div class="glass-card mode-screen-card">
+    <header class="screen-header">
+      <h2>איך משחקים היום?</h2>
+    </header>
+    <div class="mode-options">
+      <button class="mode-card glass-btn" data-mode="teams" role="button" tabindex="0">
+        <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+        <div class="mode-info">
+          <strong>תחרות בקבוצות</strong>
+          <span>אידיאלי ל-4+ משתתפים</span>
+        </div>
+      </button>
+      <button class="mode-card glass-btn" data-mode="players" role="button" tabindex="0">
+        <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+        <div class="mode-info">
+          <strong>תחרות בשחקנים</strong>
+          <span>כל אחד לעצמו</span>
+        </div>
+      </button>
+    </div>
+    <button class="btn btn-primary btn-lg" id="btn-mode-next">הבא</button>
+    <button class="btn btn-outline btn-back" id="btn-back-welcome">חזרה</button>
+  </div>
+</div>
+
+<div class="screen" id="screen-settings" role="region" aria-label="הגדרות משתתפים וסבבים">
+  <div class="glass-card settings-card">
+    <header class="screen-header">
+      <h2>משתתפים והגדרות</h2>
+    </header>
+    <div class="participants-section">
+      <h3 id="participants-label">קבוצות</h3>
+      <div class="participants-list" id="participants-list"></div>
+      <button class="btn btn-secondary btn-add" id="btn-add-participant">+ הוסף קבוצה</button>
+    </div>
+    <div class="steppers-grid">
+      <div class="stepper">
+        <label class="stepper-label">מספר סבבים</label>
+        <div class="stepper-control">
+          <button class="stepper-btn" id="btn-rounds-minus" data-action="decrease" data-target="rounds" aria-label="הקטן סבבים">−</button>
+          <output class="stepper-value" id="rounds-value">3</output>
+          <button class="stepper-btn" id="btn-rounds-plus" data-action="increase" data-target="rounds" aria-label="הגדל סבבים">+</button>
+        </div>
+      </div>
+      <div class="stepper">
+        <label class="stepper-label">זמן לתור (שניות)</label>
+        <div class="stepper-control">
+          <button class="stepper-btn" id="btn-duration-minus" data-action="decrease" data-target="turnTime" aria-label="הקטן זמן">−</button>
+          <output class="stepper-value" id="duration-value">60</output>
+          <button class="stepper-btn" id="btn-duration-plus" data-action="increase" data-target="turnTime" aria-label="הגדל זמן">+</button>
+        </div>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-lg" id="btn-start-game">התחל</button>
+    <button class="btn btn-outline btn-back" id="btn-back-mode">חזרה</button>
+  </div>
+</div>
+
+<div class="screen" id="screen-raffle" role="region" aria-label="הגרלת מתחילים">
+  <div class="glass-card raffle-card">
+    <header class="screen-header">
+      <h2>מי מתחיל?</h2>
+    </header>
+    <p class="raffle-subtitle">הגרלה קובעת את הסדר...</p>
+    <div class="raffle-participants" id="raffle-list"></div>
+    <div class="raffle-result hidden" id="raffle-result">
+      <h3>המתחילים הם: <span id="raffle-winner-name"></span>!</h3>
+    </div>
+    <button class="btn btn-primary btn-lg hidden" id="btn-raffle-continue">יאללה מתחילים!</button>
+    <button class="btn btn-outline btn-back hidden" id="btn-back-settings">חזרה</button>
+  </div>
+</div>
+
+<div class="screen" id="screen-ready" role="region" aria-label="מוכן לחשיפת קלף">
+  <div class="glass-card ready-card">
+    <header class="screen-header">
+      <span class="pill-badge" id="ready-round-badge">סבב 1 מתוך 3</span>
+      <h2>תור של: <span id="ready-current-player"></span></h2>
+    </header>
+    <div class="privacy-callout">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+      <div>
+        <strong>העבירו את הטלפון למסביר</strong>
+        <p>שאר המשתתפים — עיניים למטה, לא להציץ!</p>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-lg btn-reveal" id="btn-reveal-card">לחץ לחשיפת הקלף</button>
+    <button class="btn btn-outline btn-back" id="btn-back-raffle">חזרה</button>
+  </div>
+</div>
+
+<div class="screen" id="screen-play" role="region" aria-label="משחק פעיל">
+  <header class="play-header">
+    <div class="player-info">
+      <span class="pill-badge" id="play-round-badge">סבב 1/3</span>
+      <h2 id="play-current-player">שחקן</h2>
+    </div>
+    <div class="timer-ring-wrap" aria-live="polite" aria-label="זמן נותר">
+      <svg class="timer-ring" id="timer-svg" viewBox="0 0 120 120" role="img" aria-labelledby="timerTitle">
+        <title id="timerTitle">טיימר תור</title>
+        <circle class="timer-track" cx="60" cy="60" r="54"></circle>
+        <circle class="timer-progress" id="timer-circle" cx="60" cy="60" r="54"></circle>
+      </svg>
+      <span class="timer-text" id="timer-text">60</span>
+    </div>
+    <div class="score-badge" id="play-turn-score">+0</div>
+  </header>
+  <main class="play-main">
+    <article class="taboo-card-physical" id="play-card">
+      <div class="card-ribbon"></div>
+      <div class="card-content">
+        <h3 class="target-word" id="card-word">—</h3>
+        <div class="divider"></div>
+        <ul class="forbidden-list" id="card-forbidden"></ul>
+      </div>
+    </article>
+  </main>
+  <footer class="play-footer">
+    <button class="btn btn-success btn-action" id="btn-success" aria-label="הצלחה +1 נקודה">
+      <span class="btn-icon">✓</span>
+      <span class="btn-label">הצלחה +1</span>
+    </button>
+    <button class="btn btn-danger btn-action" id="btn-taboo" aria-label="טאבו / דילוג -1 נקודה">
+      <span class="btn-icon">✕</span>
+      <span class="btn-label">טאבו / דילוג -1</span>
+    </button>
+  </footer>
+</div>
+
+<div class="screen" id="screen-summary" role="region" aria-label="סיכום תור ומנצח">
+  <div class="glass-card summary-card">
+    <header class="screen-header">
+      <h2 id="summary-header">נגמר הזמן!</h2>
+    </header>
+    <div class="turn-summary" id="summary-turn-points">
+      <p class="turn-points">+5 נקודות בתור הזה</p>
+    </div>
+    <div class="leaderboard" id="summary-leaderboard"></div>
+    <div class="confetti-container" id="confetti-container"></div>
+    <div class="victory-celebration hidden" id="victory-celebration">
+      <div class="trophy">🏆</div>
+      <h3 id="winner-name">המנצח!</h3>
+      <p>כל הכבוד!</p>
+    </div>
+    <div class="summary-actions">
+      <button class="btn btn-primary btn-lg" id="btn-next-turn">העבר לקבוצה הבאה</button>
+      <button class="btn btn-primary btn-lg hidden" id="btn-new-game">משחק חדש</button>
+      <button class="btn btn-outline" id="btn-back-ready">חזרה</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js" defer></script>
+</body>
+</html>
