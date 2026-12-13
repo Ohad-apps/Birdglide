@@ -2,7 +2,7 @@ name: AI Coder Agent & Auto Deploy
 
 on:
   issues:
-    types: [labeled]
+    types: [opened, labeled]
 
 concurrency:
   group: ai-coder-${{ github.event.issue.number }}
