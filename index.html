@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Birdglide">
   <meta name="theme-color" content="#1a1a2e">
-  <meta name="description" content="Birdglide - משחק תעופה מרגיע בציפור">
+  <meta name="description" content="Birdglide - משחק דאייה ארקייד מלוטש">
   <title>Birdglide</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,7 +18,8 @@
 </head>
 <body>
   <div id="game-container">
-    <canvas id="joystick-canvas" class="joystick-canvas" aria-label="ג'ויסטיק וירטואלי לשליטה בציפור"></canvas>
+    <canvas id="joystick-canvas" class="joystick-canvas" aria-label="ג'ויסטיק וירטואלי לשליטה בדאייה"></canvas>
+
     <div id="ui-overlay" class="ui-overlay">
       <div id="speed-indicator" class="hud-element" aria-live="polite">
         <span class="hud-label">מהירות</span>
@@ -30,17 +31,44 @@
         <span id="altitude-value" class="hud-value">0</span>
         <span class="hud-unit">מ׳</span>
       </div>
+      <div id="score-indicator" class="hud-element" aria-live="polite">
+        <span class="hud-label">ניקוד</span>
+        <span id="score-value" class="hud-value">0</span>
+      </div>
+      <div id="rings-indicator" class="hud-element" aria-live="polite">
+        <span class="hud-label">טבעות</span>
+        <span id="rings-value" class="hud-value">0</span>
+        <span class="hud-unit">x<span id="combo-value">1</span></span>
+      </div>
       <div id="aoa-indicator" class="hud-element" aria-hidden="true">
         <span class="hud-label">זווית התקפה</span>
         <div id="aoa-bar" class="aoa-bar"><div id="aoa-needle" class="aoa-needle"></div></div>
       </div>
     </div>
-    <div id="tap-hint" class="tap-hint" aria-hidden="true">הקש בכל מקום לפרפור כנפיים</div>
+
+    <div id="tap-hint" class="tap-hint" aria-hidden="true">הקש לפרפור כנפיים</div>
+
+    <div id="start-screen" class="screen-overlay">
+      <div class="screen-content">
+        <h1>Birdglide</h1>
+        <p>דאיי במעלה הטרמיקות ואספי טבעות זהב</p>
+        <button id="start-btn" class="btn">התחל דאייה</button>
+      </div>
+    </div>
+
+    <div id="gameover-screen" class="screen-overlay hidden">
+      <div class="screen-content">
+        <h2>התרסקות / נחיתה</h2>
+        <p id="final-stats">ניקוד: 0 &nbsp;|&nbsp; טבעות: 0</p>
+        <button id="restart-btn" class="btn">טוס שוב</button>
+      </div>
+    </div>
+
     <div id="loading-screen" class="loading-screen" role="alert" aria-live="assertive">
       <div class="loading-spinner"></div>
       <p>טוען את Birdglide...</p>
     </div>
   </div>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js" defer></script>
 </body>
 </html>
