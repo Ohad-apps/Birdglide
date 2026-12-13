@@ -78,13 +78,13 @@ ${contextStr || '(Empty repository - creating from scratch)'}
 
 CRITICAL OUTPUT & ARCHITECTURE RULES:
 1. HYBRID ARCHITECTURE (Root Directory Only - NO subfolders):
-   - Core files: "data.json", "index.html", "style.css", and "app.js".
+   - Core files ONLY: "data.json", "index.html", "style.css", and "app.js".
+   - Do NOT create extra .js or .svg files (inline any SVG icons inside HTML/CSS and keep all JS modular inside "app.js").
    - Output ONLY the files that need to be created or modified!
-   - Optional modular extensions (ONLY when complexity justifies it): Root-level files matching [a-zA-Z0-9_-]+.(js|json|svg). Any extra .js file MUST be loaded in "index.html".
 2. KEEP CODE CONCISE: Write clean, modular, non-bloated CSS and JS (avoid redundant comments or repetitive CSS rules) so the response completes fast without truncation.
 3. Output each file clearly labeled with its filename followed by a fenced code block, OR wrapped in <file path="filename">...</file> tags.
 ${dataInstruction}
-5. "index.html": Semantic HTML5 structure (dir="rtl" lang="he"), importing Google Fonts ("Rubik" and "Heebo"), and linking style.css, any optional helper .js files, and app.js (with defer).
+5. "index.html": Semantic HTML5 structure (dir="rtl" lang="he"), importing Google Fonts ("Rubik" and "Heebo"), and linking style.css and app.js (with defer).
 6. "style.css": Modern dark mobile-first iPhone portrait responsive UI (100dvh, zero horizontal overflow, safe-area insets, large touch targets, smooth transitions, high-contrast cards). Use "Rubik", sans-serif and CSS logical properties (margin-inline, padding-inline, inset-inline) for native RTL alignment.
 7. "app.js": Game logic, Web Audio API sound effects (unlocked on first tap), state management, and UI handlers (plus a small built-in fallback card array in case fetch('data.json') fails).
 8. Every single <button> and clickable element across ALL screens MUST have a valid, defined function or event listener — zero dead buttons.
@@ -152,13 +152,13 @@ function extractFilesFromOutput(rawText) {
         const fp = fileHeaderMatch[1].trim();
         const content = tail.replace(/^```[a-zA-Z]*\s*\n?/, '').trim();
         if (content && !files[fp]) {
-          console.log(`⚠️ Recovered truncated block for ${fp} (${content.length} chars)`);
-          files[fp] = content;
+          console.log(`⚠️ Truncated block detected for ${fp} (${content.length} chars) — will request completion`);
+          files.__truncatedFile = fp;
         }
       }
     }
   }
-  if (Object.keys(files).length > 0) return files;
+  if (Object.keys(files).length > 0 || files.__truncatedFile) return files;
 
   const langMap = { html: 'index.html', css: 'style.css', js: 'app.js', javascript: 'app.js', json: 'data.json', svg: 'graphic.svg' };
   const genericBlockRegex = /```(html|css|javascript|js|json|svg)\s*\n([\s\S]*?)```/gi;
@@ -271,7 +271,8 @@ async function generateFiles(promptText) {
 
       if (combinedOutput.trim()) {
         const parsed = extractFilesFromOutput(combinedOutput);
-        console.log(`✅ Extracted files [${Object.keys(parsed).join(', ')}] from: ${model}`);
+        const extractedNames = Object.keys(parsed).filter(k => k !== '__truncatedFile');
+        console.log(`✅ Extracted files [${extractedNames.join(', ')}] from: ${model}`);
         return parsed;
       } else {
         console.log(`🟡 Model ${model} closed stream with 0 characters, trying next...`);
@@ -520,6 +521,8 @@ let success = false;
 for (let attempt = 1; attempt <= 3; attempt++) {
   console.log(`\n--- Attempt ${attempt} of 3 ---`);
   const filesMap = await generateFiles(currentPrompt);
+  const truncatedFile = filesMap.__truncatedFile || null;
+  delete filesMap.__truncatedFile;
 
   const validExtracted = {};
   for (const [rawPath, content] of Object.entries(filesMap)) {
@@ -546,6 +549,9 @@ for (let attempt = 1; attempt <= 3; attempt++) {
   }
 
   try {
+    if (truncatedFile) {
+      throw new Error(`File "${truncatedFile}" was truncated due to output token limit.`);
+    }
     await verifyAllScreensAndButtons();
     console.log("✅ 100% Multi-Branch E2E iPhone portrait verification passed! All paths & buttons work.");
     success = true;
@@ -554,8 +560,11 @@ for (let attempt = 1; attempt <= 3; attempt++) {
     console.error(`❌ Attempt ${attempt} failed verification: ${err.message}`);
     if (attempt < 3) {
       const missingCore = [...CORE_FILES].filter(f => !fs.existsSync(f));
+      if (truncatedFile && !missingCore.includes(truncatedFile)) {
+        missingCore.push(truncatedFile);
+      }
       if (missingCore.length > 0) {
-        currentPrompt = `Your previous response ran out of tokens and omitted these required files: ${missingCore.join(', ')}.\n\nOriginal request:\nTitle: ${title}\n${body}\n\nIMPORTANT: Output ONLY the missing file(s) [${missingCore.join(', ')}] right now, completely and concisely, with filenames and fenced code blocks. Do NOT rewrite existing files.`;
+        currentPrompt = `Your previous response ran out of tokens and omitted or truncated these file(s): ${missingCore.join(', ')}.\n\nOriginal request:\nTitle: ${title}\n${body}\n\nIMPORTANT: Output ONLY [${missingCore.join(', ')}] right now, completely and concisely, with filenames and fenced code blocks. Do NOT rewrite any already-saved files.`;
       } else {
         const latestFiles = Object.entries(getRepoFiles())
           .filter(([f]) => !(f === 'data.json' && !shouldModifyData))
