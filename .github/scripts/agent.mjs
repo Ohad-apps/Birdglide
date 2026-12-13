@@ -28,7 +28,6 @@ if (!apiKey) {
   process.exit(1);
 }
 
-// זיהוי חכם: האם ה-Issue דורש יצירה או עריכה של data.json?
 const dataExists = fs.existsSync('data.json');
 const issueMentionsData = /\b(data\.json|cards?|items?|questions?|words?|dataset|content|database|list)\b|כרטיס|שאלות|מילים|מאגר|תוכן|נתונים/i.test(`${title}\n${body}`);
 const shouldModifyData = issueMentionsData;
@@ -87,9 +86,9 @@ CRITICAL OUTPUT & ARCHITECTURE RULES:
 3. Output each file clearly labeled with its filename followed by a fenced code block, OR wrapped in <file path="filename">...</file> tags.
 ${dataInstruction}
 5. "index.html": Semantic HTML5 structure matching the language of the issue (use dir="rtl" lang="he" if the issue/UI is in Hebrew, or dir="ltr" lang="en" if in English), importing clean Google Fonts (e.g., "Rubik" / "Inter"), and linking style.css and app.js (with defer).
-6. "style.css": Modern dark mobile-first portrait responsive UI (100dvh, zero horizontal overflow, safe-area insets, large touch targets, smooth transitions). Use CSS logical properties (margin-inline, padding-inline, inset-inline) for clean alignment.
-7. "app.js": Complete application/game logic, Web Audio API sound effects (unlocked on first tap, if applicable), state management, and UI handlers.
-8. Every single <button> and clickable element across ALL screens MUST have a valid, defined function or event listener — zero dead buttons.
+6. "style.css": Modern dark mobile-first portrait responsive UI (100dvh, zero horizontal overflow, safe-area insets, large touch targets, smooth transitions, touch-action: none on game/joystick areas). Use CSS logical properties (margin-inline, padding-inline, inset-inline) for clean alignment.
+7. "app.js": Complete application/game logic, non-blocking requestAnimationFrame loop (NEVER use synchronous while loops that freeze the browser), support both PointerEvents and TouchEvents for mobile drag/joystick controls, state management, and UI handlers.
+8. Every single <button> and interactive control across ALL screens MUST have a valid, defined function or event listener — zero dead or frozen controls.
 9. STRING & JSON SAFETY (CRITICAL):
    - In ".json" files: ALWAYS wrap keys and string values in double quotes ("), and escape internal double quotes properly.
    - In ".js" files: Prefer backticks (\`...\`) for multi-word or localized strings, or escape internal quotes properly.
@@ -324,6 +323,114 @@ async function fillVisibleInputs(page) {
   }
 }
 
+// בדיקה אוטומטית חכמה לכל אינטראקציה קיימת באפליקציה/משחק (אנימציה, ג'ויסטיק, מגע, סליידרים, קנבס)
+async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndErrors) {
+  // 1. בדיקת דופק (Heartbeat): מוודא שהדפדפן לא קפוא ושלולאת אנימציה רצה
+  const frameStats = await Promise.race([
+    page.evaluate(() => new Promise(resolve => {
+      let frames = 0;
+      const start = performance.now();
+      function tick(now) {
+        frames++;
+        if (now - start >= 450) {
+          resolve({ frames, hasCanvas: document.querySelectorAll('canvas').length > 0 });
+        } else {
+          requestAnimationFrame(tick);
+        }
+      }
+      requestAnimationFrame(tick);
+    })),
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`Browser main thread froze (infinite loop / hang) during ${contextLabel}`)), 2500))
+  ]);
+
+  if (frameStats.hasCanvas && frameStats.frames < 4) {
+    throw new Error(`Game loop frozen in ${contextLabel}: Only ${frameStats.frames} animation frames rendered in 450ms.`);
+  }
+
+  // 2. זיהוי ובדיקה של סליידרים (input[type="range"])
+  const sliders = page.locator('input[type="range"]:visible:not([disabled])');
+  const sliderCount = await sliders.count();
+  for (let s = 0; s < sliderCount; s++) {
+    const slider = sliders.nth(s);
+    const box = await slider.boundingBox();
+    if (box && box.width > 10) {
+      const beforeVal = await slider.inputValue();
+      await page.mouse.click(box.x + box.width * 0.8, box.y + box.height / 2);
+      await page.waitForTimeout(100);
+      const afterVal = await slider.inputValue();
+      console.log(`    🎚️ Tested range slider #${s + 1}: ${beforeVal} -> ${afterVal}`);
+      await checkLayoutAndErrors(`${contextLabel} (slider #${s + 1})`);
+    }
+  }
+
+  // 3. זיהוי אוטומטי של בקרי גרירה / ג'ויסטיק / קנבס משחק ובדיקת תגובתיות אמיתית
+  const interactiveZones = page.locator('[id*="joystick" i]:visible, [class*="joystick" i]:visible, [id*="stick" i]:visible, [class*="stick" i]:visible, [id*="pad" i]:visible, [class*="pad" i]:visible, canvas:visible');
+  const zoneCount = await interactiveZones.count();
+
+  for (let z = 0; z < Math.min(zoneCount, 4); z++) {
+    const zone = interactiveZones.nth(z);
+    const box = await zone.boundingBox();
+    if (!box || box.width < 20 || box.height < 20) continue;
+
+    const zoneLabel = await zone.evaluate(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : ''}`);
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const dx = Math.min(45, box.width * 0.35);
+    const dy = Math.min(45, box.height * 0.35);
+
+    // צילום מצב לפני גרירה (טקסט HUD + מיקומי אלמנטים פנימיים)
+    const beforeState = await page.evaluate(() => ({
+      text: document.body.innerText,
+      transforms: [...document.querySelectorAll('*')].slice(0, 60).map(el => getComputedStyle(el).transform).join('|')
+    }));
+
+    // סימולציית גרירת מגע מלאה (Touch + Mouse/Pointer)
+    await page.touchscreen.tap(cx, cy).catch(() => {});
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + dx, cy - dy, { steps: 6 });
+    await page.waitForTimeout(300);
+    await page.mouse.move(cx - dx, cy + dy, { steps: 6 });
+    await page.waitForTimeout(300);
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+
+    // וידוא שהדפדפן לא קפא בזמן/אחרי הגרירה
+    const postDragFrames = await Promise.race([
+      page.evaluate(() => new Promise(resolve => {
+        let f = 0;
+        const t0 = performance.now();
+        function step(now) {
+          f++;
+          if (now - t0 >= 300) resolve(f);
+          else requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      })),
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`Game froze after dragging ${zoneLabel} in ${contextLabel}`)), 2000))
+    ]);
+
+    if (frameStats.hasCanvas && postDragFrames < 3) {
+      throw new Error(`Animation loop stalled after dragging ${zoneLabel} in ${contextLabel}`);
+    }
+
+    const afterState = await page.evaluate(() => ({
+      text: document.body.innerText,
+      transforms: [...document.querySelectorAll('*')].slice(0, 60).map(el => getComputedStyle(el).transform).join('|')
+    }));
+
+    const uiResponded = beforeState.text !== afterState.text || beforeState.transforms !== afterState.transforms;
+    console.log(`    🕹️ Dragged interactive zone "${zoneLabel}" (${Math.round(box.width)}x${Math.round(box.height)}) -> UI/HUD updated: ${uiResponded}`);
+
+    // אם זה ג'ויסטיק ייעודי (לא סתם קנבס רקע), חובה שהממשק או הידית יגיבו לגרירה!
+    if (/joystick|stick|pad/i.test(zoneLabel) && !uiResponded) {
+      throw new Error(`Dead Joystick/Control "${zoneLabel}" in ${contextLabel}: Dragging the control produced zero visual or HUD change.`);
+    }
+
+    await checkLayoutAndErrors(`${contextLabel} (drag ${zoneLabel})`);
+  }
+}
+
 async function verifyAllScreensAndButtons() {
   for (const requiredFile of CORE_FILES) {
     if (!fs.existsSync(requiredFile)) {
@@ -417,6 +524,7 @@ async function verifyAllScreensAndButtons() {
     };
 
     await checkLayoutAndErrors('initial screen');
+    await verifyDynamicInteractions(page, 'initial screen', checkLayoutAndErrors);
 
     const btnSelector = 'button:visible:not([disabled]), [role="button"]:visible:not([aria-disabled="true"]), .mode-card:visible';
 
@@ -450,6 +558,7 @@ async function verifyAllScreensAndButtons() {
         throw new Error(`Dead Entry Button: Clicking "${entryInfo.text}" did not change the screen.`);
       }
       await checkLayoutAndErrors(`branch ${branchIdx + 1} entry`);
+      await verifyDynamicInteractions(page, `branch ${branchIdx + 1} (${entryInfo.text})`, checkLayoutAndErrors);
 
       const branchClicked = new Set([entryInfo.sig]);
       for (let step = 0; step < 20; step++) {
@@ -493,6 +602,7 @@ async function verifyAllScreensAndButtons() {
         }
 
         await checkLayoutAndErrors(`branch "${entryInfo.text}" -> "${targetInfo.text}"`);
+        await verifyDynamicInteractions(page, `branch "${entryInfo.text}" -> "${targetInfo.text}"`, checkLayoutAndErrors);
       }
     }
 
@@ -554,7 +664,7 @@ for (let attempt = 1; attempt <= 3; attempt++) {
       throw new Error(`File "${truncatedFile}" was truncated due to output token limit.`);
     }
     await verifyAllScreensAndButtons();
-    console.log("✅ 100% Multi-Branch E2E iPhone portrait verification passed! All paths & buttons work.");
+    console.log("✅ 100% Multi-Branch E2E iPhone portrait & interaction verification passed!");
     success = true;
     break;
   } catch (err) {
@@ -571,7 +681,7 @@ for (let attempt = 1; attempt <= 3; attempt++) {
           .filter(([f]) => !(f === 'data.json' && !shouldModifyData))
           .map(([f, c]) => `### ${f}\n\`\`\`\n${c}\n\`\`\``)
           .join('\n\n');
-        currentPrompt = `Your previous output failed automated multi-branch E2E iPhone portrait browser testing with this exact error:\n${err.message}\n\nCurrent files:\n${latestFiles}\n\nFix this bug completely across all files (and complete any truncated file) and output ONLY the updated files with their filenames and fenced code blocks.`;
+        currentPrompt = `Your previous output failed automated multi-branch E2E iPhone portrait browser and interaction testing with this exact error:\n${err.message}\n\nCurrent files:\n${latestFiles}\n\nFix this bug completely across all files (and complete any truncated file) and output ONLY the updated files with their filenames and fenced code blocks.`;
       }
     }
   }
