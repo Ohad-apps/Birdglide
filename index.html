@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Birdglide">
+  <meta name="theme-color" content="#1a1a2e">
+  <meta name="description" content="Birdglide - משחק תעופה מרגיע בציפור">
+  <title>Birdglide</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;900&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐦</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="joystick-canvas" class="joystick-canvas" aria-label="ג'ויסטיק וירטואלי לשליטה בציפור"></canvas>
+    <div id="ui-overlay" class="ui-overlay">
+      <div id="speed-indicator" class="hud-element" aria-live="polite">
+        <span class="hud-label">מהירות</span>
+        <span id="speed-value" class="hud-value">0</span>
+        <span class="hud-unit">מ״ש</span>
+      </div>
+      <div id="altitude-indicator" class="hud-element" aria-live="polite">
+        <span class="hud-label">גובה</span>
+        <span id="altitude-value" class="hud-value">0</span>
+        <span class="hud-unit">מ׳</span>
+      </div>
+      <div id="aoa-indicator" class="hud-element" aria-hidden="true">
+        <span class="hud-label">זווית התקפה</span>
+        <div id="aoa-bar" class="aoa-bar"><div id="aoa-needle" class="aoa-needle"></div></div>
+      </div>
+    </div>
+    <div id="tap-hint" class="tap-hint" aria-hidden="true">הקש בכל מקום לפרפור כנפיים</div>
+    <div id="loading-screen" class="loading-screen" role="alert" aria-live="assertive">
+      <div class="loading-spinner"></div>
+      <p>טוען את Birdglide...</p>
+    </div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
