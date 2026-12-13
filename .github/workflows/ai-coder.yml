@@ -2,7 +2,7 @@ name: AI Coder Agent & Auto Deploy
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [labeled]
 
 concurrency:
   group: ai-coder-${{ github.event.issue.number }}
@@ -12,10 +12,8 @@ jobs:
   code-and-deploy:
     if: >-
       contains(github.event.issue.labels.*.name, 'ai-code') &&
-      github.event.sender.type == 'User' &&
       (github.event.sender.id == github.event.repository.owner.id ||
        github.event.issue.author_association == 'OWNER' ||
-       github.event.issue.author_association == 'MEMBER' ||
        github.event.issue.author_association == 'COLLABORATOR')
     runs-on: ubuntu-latest
     permissions:
