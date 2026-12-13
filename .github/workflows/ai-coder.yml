@@ -19,10 +19,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (contains(github.event.issue.labels.*.name, 'ai-code') &&
-       github.event.sender.type == 'User' &&
-       (github.event.issue.author_association == 'OWNER' ||
-        github.event.issue.author_association == 'MEMBER' ||
-        github.event.issue.author_association == 'COLLABORATOR'))
+       github.event.sender.login == 'ohadiyy')
     runs-on: ubuntu-latest
     permissions:
       contents: write
