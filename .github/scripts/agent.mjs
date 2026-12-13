@@ -13,7 +13,7 @@ const NVIDIA_BASE = 'https://integrate.api.nvidia.com/v1';
 const LOCAL_BASE = 'http://localhost:4173/';
 const ROOT_DIR = process.cwd();
 
-const CORE_FILES = new Set(['index.html', 'style.css', 'app.js', 'data.json']);
+const CORE_FILES = new Set(['index.html', 'style.css', 'app.js']);
 const BLOCKED_ROOT_FILES = new Set(['agent.mjs', 'package.json', 'package-lock.json']);
 const EXTRA_FILE_REGEX = /^[a-zA-Z0-9_-]+\.(js|json|svg)$/i;
 
@@ -31,9 +31,9 @@ if (!apiKey) {
 // זיהוי חכם: האם ה-Issue דורש יצירה או עריכה של data.json?
 const dataExists = fs.existsSync('data.json');
 const issueMentionsData = /\b(data\.json|cards?|items?|questions?|words?|dataset|content|database|list)\b|כרטיס|שאלות|מילים|מאגר|תוכן|נתונים/i.test(`${title}\n${body}`);
-const shouldModifyData = !dataExists || issueMentionsData;
+const shouldModifyData = issueMentionsData;
 
-console.log(`📊 Data mode: ${shouldModifyData ? 'FULL EDIT/CREATE (data.json included)' : 'READ-ONLY SCHEMA PREVIEW (data.json preserved for speed)'}`);
+console.log(`📊 Data mode: ${shouldModifyData ? 'EDIT/CREATE data.json' : dataExists ? 'PRESERVE existing data.json' : 'NO data.json needed'}`);
 
 function getRepoFiles(dir = '.', fileList = {}) {
   const ignore = new Set(['.git', 'node_modules', '.github', 'package-lock.json', 'agent.mjs']);
@@ -64,10 +64,12 @@ const contextStr = Object.entries(repoFiles)
   .join('\n\n');
 
 const dataInstruction = shouldModifyData
-  ? `4. "data.json": Valid JSON array of rich Hebrew game cards/items matching the issue requirements (output "data.json" FIRST, using compact formatting so it never truncates).`
-  : `4. "data.json": ALREADY EXISTS AND IS LOCKED FOR THIS ISSUE. Do NOT output or modify "data.json" — save tokens and only output the code files you are updating (e.g., "index.html", "style.css", "app.js").`;
+  ? `4. "data.json": Valid JSON file matching the issue requirements (output "data.json" FIRST, using compact formatting so it never truncates).`
+  : dataExists
+    ? `4. "data.json": ALREADY EXISTS AND IS LOCKED FOR THIS ISSUE. Do NOT output or modify "data.json" — save tokens and only output the code files you are updating.`
+    : `4. "data.json": OPTIONAL. Only create "data.json" if the app explicitly requires a large structured dataset; otherwise keep all configuration/state inside "app.js".`;
 
-const basePrompt = `You are a senior web developer building mobile-first Hebrew RTL party games and interactive web apps.
+const basePrompt = `You are a senior web and game developer building high-polish, mobile-first interactive web apps and games.
 Solve this GitHub issue by creating or updating the files in the repository:
 Title: ${title}
 Description:
@@ -78,19 +80,19 @@ ${contextStr || '(Empty repository - creating from scratch)'}
 
 CRITICAL OUTPUT & ARCHITECTURE RULES:
 1. HYBRID ARCHITECTURE (Root Directory Only - NO subfolders):
-   - Core files ONLY: "data.json", "index.html", "style.css", and "app.js".
+   - Core files: "index.html", "style.css", and "app.js" (plus optional "data.json" only if needed).
    - Do NOT create extra .js or .svg files (inline any SVG icons inside HTML/CSS and keep all JS modular inside "app.js").
    - Output ONLY the files that need to be created or modified!
 2. KEEP CODE CONCISE: Write clean, modular, non-bloated CSS and JS (avoid redundant comments or repetitive CSS rules) so the response completes fast without truncation.
 3. Output each file clearly labeled with its filename followed by a fenced code block, OR wrapped in <file path="filename">...</file> tags.
 ${dataInstruction}
-5. "index.html": Semantic HTML5 structure (dir="rtl" lang="he"), importing Google Fonts ("Rubik" and "Heebo"), and linking style.css and app.js (with defer).
-6. "style.css": Modern dark mobile-first iPhone portrait responsive UI (100dvh, zero horizontal overflow, safe-area insets, large touch targets, smooth transitions, high-contrast cards). Use "Rubik", sans-serif and CSS logical properties (margin-inline, padding-inline, inset-inline) for native RTL alignment.
-7. "app.js": Game logic, Web Audio API sound effects (unlocked on first tap), state management, and UI handlers (plus a small built-in fallback card array in case fetch('data.json') fails).
+5. "index.html": Semantic HTML5 structure matching the language of the issue (use dir="rtl" lang="he" if the issue/UI is in Hebrew, or dir="ltr" lang="en" if in English), importing clean Google Fonts (e.g., "Rubik" / "Inter"), and linking style.css and app.js (with defer).
+6. "style.css": Modern dark mobile-first portrait responsive UI (100dvh, zero horizontal overflow, safe-area insets, large touch targets, smooth transitions). Use CSS logical properties (margin-inline, padding-inline, inset-inline) for clean alignment.
+7. "app.js": Complete application/game logic, Web Audio API sound effects (unlocked on first tap, if applicable), state management, and UI handlers.
 8. Every single <button> and clickable element across ALL screens MUST have a valid, defined function or event listener — zero dead buttons.
-9. HEBREW PUNCTUATION & STRING SAFETY (CRITICAL): Write natural Hebrew (e.g., צ'יפס, ג'ינס, צה"ל, בע"מ).
-   - In ".json" files: ALWAYS wrap keys and string values in double quotes ("), and escape internal double quotes (e.g., "צה\\"ל").
-   - In ".js" files: Prefer backticks (\`...\`) for strings containing Hebrew text, or escape internal quotes properly.
+9. STRING & JSON SAFETY (CRITICAL):
+   - In ".json" files: ALWAYS wrap keys and string values in double quotes ("), and escape internal double quotes properly.
+   - In ".js" files: Prefer backticks (\`...\`) for multi-word or localized strings, or escape internal quotes properly.
 10. Never use blocking browser dialogs like alert(), confirm(), or prompt().`;
 
 let liveModels = [];
@@ -108,7 +110,6 @@ try {
   console.log("Could not fetch live models list:", e.message);
 }
 
-// תמיד מתחילים מהמודלים החזקים ביותר לאיכות קוד מקסימלית (המהירות מגיעה מדילוג על data.json)
 const preferred = [
   "nvidia/nemotron-3-ultra-550b-a55b",
   "nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -317,7 +318,7 @@ async function fillVisibleInputs(page) {
     if (['text', 'search', ''].includes(type)) {
       const val = await inp.inputValue();
       if (!val.trim()) {
-        await inp.fill(`שחקן ${k + 1}`);
+        await inp.fill(`User ${k + 1}`);
       }
     }
   }
@@ -445,7 +446,7 @@ async function verifyAllScreensAndButtons() {
       await page.waitForTimeout(350);
       const afterEntryDOM = await page.innerHTML('body');
 
-      if (/הבא|המשך|התחל|שחק|next|start/i.test(entryInfo.text) && beforeEntryDOM === afterEntryDOM) {
+      if (/הבא|המשך|התחל|שחק|next|start|play/i.test(entryInfo.text) && beforeEntryDOM === afterEntryDOM) {
         throw new Error(`Dead Entry Button: Clicking "${entryInfo.text}" did not change the screen.`);
       }
       await checkLayoutAndErrors(`branch ${branchIdx + 1} entry`);
@@ -487,7 +488,7 @@ async function verifyAllScreensAndButtons() {
         await page.waitForTimeout(350);
         const afterDOM = await page.innerHTML('body');
 
-        if (/הבא|המשך|התחל|שחק|next|start/i.test(targetInfo.text) && beforeDOM === afterDOM) {
+        if (/הבא|המשך|התחל|שחק|next|start|play/i.test(targetInfo.text) && beforeDOM === afterDOM) {
           throw new Error(`Dead Navigation Button in branch "${entryInfo.text}": Clicking "${targetInfo.text}" did not advance the screen or update the UI.`);
         }
 
