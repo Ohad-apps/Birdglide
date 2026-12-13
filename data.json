@@ -15,19 +15,39 @@
     "minSpeed": 2.0,
     "maxSpeed": 55.0,
     "cameraLerp": 7.0,
-    "cameraOffset": { "x": 0, "y": 2.5, "z": 7 },
-    "cameraLookAhead": 9.0
-  },
-  "gameConfig": {
-    "fogNear": 60,
-    "fogFar": 320,
-    "fogColor": "#87CEEB",
-    "skyColorTop": "#4A90D9",
-    "skyColorBottom": "#87CEEB",
-    "groundSize": 3000,
-    "groundDivisions": 60,
+    "cameraOffset": { "x": 0, "y": 3.2, "z": 9.5 },
+    "cameraLookAhead": 12.0,
     "thermalLift": 14.0,
     "ringScore": 100,
-    "comboTime": 3.0
+    "comboTime": 3.0,
+    "maxBankAngle": 0.85,
+    "turnFactor": 1.35,
+    "stallSpeed": 9.0,
+    "diveSpeedLimit": 42.0,
+    "climbAoA": 0.35
+  },
+  "gameConfig": {
+    "fogNear": 40,
+    "fogFar": 400,
+    "fogColor": "#6ba3d6",
+    "skyColorTop": "#3a6ea5",
+    "skyColorBottom": "#f5c6a5",
+    "groundSize": 4000,
+    "groundDivisions": 80,
+    "thermalCount": 7,
+    "ringCount": 20,
+    "cloudCount": 12,
+    "treeCount": 180,
+    "mountainCount": 8
+  },
+  "visualConfig": {
+    "birdBodyColor": "#ffffff",
+    "birdWingColor": "#e8f4f8",
+    "birdAccentColor": "#4ecdc4",
+    "trailColor": "#4ecdc4",
+    "thermalColor": "#4ecdc4",
+    "ringColor": "#ffd700",
+    "sunColor": "#fff4d6",
+    "ambientColor": "#6688aa"
   }
 }
