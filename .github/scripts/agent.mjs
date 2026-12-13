@@ -323,9 +323,7 @@ async function fillVisibleInputs(page) {
   }
 }
 
-// בדיקה אוטומטית חכמה לכל אינטראקציה קיימת באפליקציה/משחק (אנימציה, ג'ויסטיק, מגע, סליידרים, קנבס)
 async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndErrors) {
-  // 1. בדיקת דופק (Heartbeat): מוודא שהדפדפן לא קפוא ושלולאת אנימציה רצה
   const frameStats = await Promise.race([
     page.evaluate(() => new Promise(resolve => {
       let frames = 0;
@@ -340,14 +338,13 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
       }
       requestAnimationFrame(tick);
     })),
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`Browser main thread froze (infinite loop / hang) during ${contextLabel}`)), 2500))
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`Browser main thread froze during ${contextLabel}`)), 2500))
   ]);
 
   if (frameStats.hasCanvas && frameStats.frames < 4) {
     throw new Error(`Game loop frozen in ${contextLabel}: Only ${frameStats.frames} animation frames rendered in 450ms.`);
   }
 
-  // 2. זיהוי ובדיקה של סליידרים (input[type="range"])
   const sliders = page.locator('input[type="range"]:visible:not([disabled])');
   const sliderCount = await sliders.count();
   for (let s = 0; s < sliderCount; s++) {
@@ -363,7 +360,6 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
     }
   }
 
-  // 3. זיהוי אוטומטי של בקרי גרירה / ג'ויסטיק / קנבס משחק ובדיקת תגובתיות אמיתית
   const interactiveZones = page.locator('[id*="joystick" i]:visible, [class*="joystick" i]:visible, [id*="stick" i]:visible, [class*="stick" i]:visible, [id*="pad" i]:visible, [class*="pad" i]:visible, canvas:visible');
   const zoneCount = await interactiveZones.count();
 
@@ -378,24 +374,43 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
     const dx = Math.min(45, box.width * 0.35);
     const dy = Math.min(45, box.height * 0.35);
 
-    // צילום מצב לפני גרירה (טקסט HUD + מיקומי אלמנטים פנימיים)
     const beforeState = await page.evaluate(() => ({
       text: document.body.innerText,
-      transforms: [...document.querySelectorAll('*')].slice(0, 60).map(el => getComputedStyle(el).transform).join('|')
+      transforms: [...document.querySelectorAll('*')].slice(0, 80).map(el => `${getComputedStyle(el).transform}|${el.style.left}|${el.style.top}`).join(';')
     }));
 
-    // סימולציית גרירת מגע מלאה (Touch + Mouse/Pointer)
-    await page.touchscreen.tap(cx, cy).catch(() => {});
+    // סימולציה משולבת: PointerEvents (מגע) + Mouse אמיתיים כמו באייפון
+    await zone.evaluate((el, coords) => {
+      const { cx, cy, nx, ny } = coords;
+      const firePointer = (type, x, y) => {
+        el.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch',
+          isPrimary: true, clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1
+        }));
+      };
+      firePointer('pointerdown', cx, cy);
+      firePointer('pointermove', nx, ny);
+    }, { cx, cy, nx: cx + dx, ny: cy - dy });
+
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + dx, cy - dy, { steps: 6 });
-    await page.waitForTimeout(300);
-    await page.mouse.move(cx - dx, cy + dy, { steps: 6 });
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(350);
+
+    const midState = await page.evaluate(() => ({
+      text: document.body.innerText,
+      transforms: [...document.querySelectorAll('*')].slice(0, 80).map(el => `${getComputedStyle(el).transform}|${el.style.left}|${el.style.top}`).join(';')
+    }));
+
     await page.mouse.up();
+    await zone.evaluate((el, coords) => {
+      el.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch',
+        isPrimary: true, clientX: coords.cx, clientY: coords.cy, buttons: 0
+      }));
+    }, { cx, cy });
     await page.waitForTimeout(200);
 
-    // וידוא שהדפדפן לא קפא בזמן/אחרי הגרירה
     const postDragFrames = await Promise.race([
       page.evaluate(() => new Promise(resolve => {
         let f = 0;
@@ -414,17 +429,11 @@ async function verifyDynamicInteractions(page, contextLabel, checkLayoutAndError
       throw new Error(`Animation loop stalled after dragging ${zoneLabel} in ${contextLabel}`);
     }
 
-    const afterState = await page.evaluate(() => ({
-      text: document.body.innerText,
-      transforms: [...document.querySelectorAll('*')].slice(0, 60).map(el => getComputedStyle(el).transform).join('|')
-    }));
+    const uiResponded = beforeState.text !== midState.text || beforeState.transforms !== midState.transforms;
+    console.log(`    🕹️ Touch-dragged "${zoneLabel}" (${Math.round(box.width)}x${Math.round(box.height)}) -> Responded: ${uiResponded}`);
 
-    const uiResponded = beforeState.text !== afterState.text || beforeState.transforms !== afterState.transforms;
-    console.log(`    🕹️ Dragged interactive zone "${zoneLabel}" (${Math.round(box.width)}x${Math.round(box.height)}) -> UI/HUD updated: ${uiResponded}`);
-
-    // אם זה ג'ויסטיק ייעודי (לא סתם קנבס רקע), חובה שהממשק או הידית יגיבו לגרירה!
     if (/joystick|stick|pad/i.test(zoneLabel) && !uiResponded) {
-      throw new Error(`Dead Joystick/Control "${zoneLabel}" in ${contextLabel}: Dragging the control produced zero visual or HUD change.`);
+      throw new Error(`Dead Joystick "${zoneLabel}" in ${contextLabel}: Touch/pointer drag did not move the thumbstick knob or update flight HUD.`);
     }
 
     await checkLayoutAndErrors(`${contextLabel} (drag ${zoneLabel})`);
