@@ -12,6 +12,7 @@ jobs:
   code-and-deploy:
     if: >-
       contains(github.event.issue.labels.*.name, 'ai-code') &&
+      github.event.sender.type == 'User' &&
       (github.event.sender.id == github.event.repository.owner.id ||
        github.event.issue.author_association == 'OWNER' ||
        github.event.issue.author_association == 'MEMBER' ||
