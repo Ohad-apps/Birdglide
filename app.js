@@ -9,7 +9,7 @@ const CONFIG = {
   thermalLift: 14.0, ringScore: 100, comboTime: 3.0
 };
 
-let scene, camera, renderer, clock;
+let scene, camera, renderer;
 let bird, leftWing, rightWing, leftTrail, rightTrail;
 let velocity = new THREE.Vector3();
 let pitch = 0, roll = 0, yaw = 0, speed = 0, altitude = 0, aoa = 0;
@@ -20,6 +20,9 @@ let joystick, keys = {};
 const thermals = [], skyRings = [], clouds = [];
 let lastTime = 0;
 let frameId = null;
+const tempVec3 = new THREE.Vector3();
+const tempQuat = new THREE.Quaternion();
+const tempEuler = new THREE.Euler();
 
 function terrainHeight(x, z) {
   return Math.sin(x * 0.007) * Math.cos(z * 0.007) * 12 +
@@ -42,10 +45,9 @@ async function init() {
   setupJoystick();
   setupAudio();
   setupEventListeners();
-  clock = new THREE.Clock();
+  lastTime = performance.now();
   showStartScreen();
   document.getElementById('loading-screen').classList.add('hidden');
-  lastTime = performance.now();
   animate();
 }
 
@@ -66,7 +68,7 @@ function onResize() {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  joystick.resize();
+  joystick?.resize();
 }
 
 function setupScene() {
@@ -267,11 +269,14 @@ function setupJoystick() {
   const canvas = document.getElementById('joystick-canvas');
   const ctx = canvas.getContext('2d');
   const area = document.getElementById('joystick-area');
+  let dpr = window.devicePixelRatio;
+  let rect = area.getBoundingClientRect();
+
   joystick = {
     canvas, ctx, x: 0, y: 0, radius: 0, knobRadius: 0, active: false, pointerId: null, knobX: 0, knobY: 0,
     resize() {
-      const rect = area.getBoundingClientRect();
-      const dpr = window.devicePixelRatio;
+      rect = area.getBoundingClientRect();
+      dpr = window.devicePixelRatio;
       canvas.width = rect.width * dpr;
       canvas.height = rect.height * dpr;
       canvas.style.width = rect.width + 'px';
@@ -289,13 +294,13 @@ function setupJoystick() {
       ctx.translate(x, y);
       ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(17,24,39,0.55)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(78,205,196,0.45)'; ctx.lineWidth = 2 * window.devicePixelRatio; ctx.stroke();
+      ctx.strokeStyle = 'rgba(78,205,196,0.45)'; ctx.lineWidth = 2 * dpr; ctx.stroke();
       const kx = knobX * radius, ky = knobY * radius;
       ctx.beginPath(); ctx.arc(kx, ky, knobRadius, 0, Math.PI * 2);
       const grad = ctx.createRadialGradient(kx, ky, 0, kx, ky, knobRadius);
       grad.addColorStop(0, '#4ecdc4'); grad.addColorStop(1, '#3dbdb5');
       ctx.fillStyle = grad; ctx.fill();
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2 * window.devicePixelRatio; ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2 * dpr; ctx.stroke();
       ctx.restore();
     },
     setKnob(nx, ny) {
@@ -316,8 +321,6 @@ function setupJoystick() {
     if (state !== 'playing') return;
     if (joystick.active) return;
     const pt = getClientXY(e);
-    const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio;
     const tx = (pt.x - rect.left) * dpr;
     const ty = (pt.y - rect.top) * dpr;
     const dx = tx - joystick.x, dy = ty - joystick.y;
@@ -332,9 +335,9 @@ function setupJoystick() {
 
   function onMove(e) {
     if (!joystick.active) return;
+    const pid = e.pointerId ?? (e.changedTouches ? e.changedTouches[0].identifier : null);
+    if (pid !== joystick.pointerId) return;
     const pt = getClientXY(e);
-    const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio;
     const tx = (pt.x - rect.left) * dpr;
     const ty = (pt.y - rect.top) * dpr;
     joystick.setKnob((tx - joystick.x) / joystick.radius, (ty - joystick.y) / joystick.radius);
@@ -464,6 +467,7 @@ function startGame() {
   document.getElementById('start-screen').classList.add('hidden');
   document.getElementById('gameover-screen').classList.add('hidden');
   unlockAudio();
+  lastTime = performance.now();
 }
 
 function gameOver() {
@@ -494,9 +498,9 @@ function updatePhysics(dt) {
   const inputX = joystick.active ? joystick.knobX : (keys.right ? 1 : keys.left ? -1 : 0);
   const inputY = joystick.active ? -joystick.knobY : (keys.up ? 1 : keys.down ? -1 : 0);
 
-  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(bird.quaternion);
-  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(bird.quaternion);
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(bird.quaternion);
+  const forward = tempVec3.set(0, 0, -1).applyQuaternion(bird.quaternion);
+  const right = tempVec3.set(1, 0, 0).applyQuaternion(bird.quaternion);
+  const up = tempVec3.set(0, 1, 0).applyQuaternion(bird.quaternion);
 
   speed = velocity.length();
   const airspeed = Math.max(speed, 0.1);
@@ -517,7 +521,7 @@ function updatePhysics(dt) {
   isStalled = Math.abs(aoa) > CONFIG.stallAoA;
   if (isStalled) pitch -= 0.6 * dt;
 
-  const liftDir = new THREE.Vector3().crossVectors(forward, right).normalize();
+  const liftDir = tempVec3.crossVectors(forward, right).normalize();
   if (liftDir.dot(up) < 0) liftDir.negate();
   velocity.addScaledVector(liftDir, (liftForce / CONFIG.mass) * dt);
   velocity.addScaledVector(forward.clone().negate(), (dragForce / CONFIG.mass) * dt);
@@ -531,8 +535,9 @@ function updatePhysics(dt) {
   pitch = THREE.MathUtils.lerp(pitch, targetPitch, CONFIG.pitchRate * dt);
   yaw += inputX * 0.6 * CONFIG.yawRate * dt;
 
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
-  bird.quaternion.slerp(q, 0.15);
+  tempEuler.set(pitch, yaw, roll, 'YXZ');
+  tempQuat.setFromEuler(tempEuler);
+  bird.quaternion.slerp(tempQuat, 0.15);
 
   bird.position.addScaledVector(velocity, dt);
 
@@ -557,8 +562,8 @@ function animateWings(dt) {
 
 function updateTrails() {
   const tips = [
-    new THREE.Vector3(-1.75, 0, 0.45).applyQuaternion(bird.quaternion).add(bird.position),
-    new THREE.Vector3(1.75, 0, 0.45).applyQuaternion(bird.quaternion).add(bird.position)
+    tempVec3.set(-1.75, 0, 0.45).applyQuaternion(bird.quaternion).add(bird.position),
+    tempVec3.set(1.75, 0, 0.45).applyQuaternion(bird.quaternion).add(bird.position)
   ];
   [leftTrail, rightTrail].forEach((trail, i) => {
     const pos = trail.geometry.attributes.position.array;
@@ -575,7 +580,7 @@ function updateCamera(dt) {
   const offset = CONFIG.cameraOffset.clone().applyQuaternion(bird.quaternion);
   const targetPos = bird.position.clone().add(offset);
   camera.position.lerp(targetPos, 1 - Math.exp(-CONFIG.cameraLerp * dt));
-  const lookAt = bird.position.clone().add(new THREE.Vector3(0, 0, -CONFIG.cameraLookAhead).applyQuaternion(bird.quaternion));
+  const lookAt = bird.position.clone().add(tempVec3.set(0, 0, -CONFIG.cameraLookAhead).applyQuaternion(bird.quaternion));
   camera.lookAt(lookAt);
   const targetFov = THREE.MathUtils.clamp(65 + speed * 1.2, 65, 95);
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 6);
@@ -616,7 +621,7 @@ function collectRing(ring) {
   rings++;
   comboTimer = CONFIG.comboTime;
   combo += 0.25;
-  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(bird.quaternion);
+  const forward = tempVec3.set(0, 0, -1).applyQuaternion(bird.quaternion);
   velocity.addScaledVector(forward, 8);
   playChime();
   const path = ring.userData.path;
